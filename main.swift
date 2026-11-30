@@ -530,8 +530,9 @@ final class BarController: NSObject, NSTouchBarDelegate {
     static let procList = NSTouchBarItem.Identifier("fr.macbar.procs")
     static let activity = NSTouchBarItem.Identifier("fr.macbar.activity")
     static let close = NSTouchBarItem.Identifier("fr.macbar.close")
+    static let claude = NSTouchBarItem.Identifier("fr.macbar.claude")
 
-    static let homePage: [NSTouchBarItem.Identifier] = [close, cpu, mem, temp, top, net, batt]
+    static let homePage: [NSTouchBarItem.Identifier] = [close, cpu, mem, temp, top, net, batt, claude]
     static let procPage: [NSTouchBarItem.Identifier] = [close, back, procList, activity]
 
     let bar = NSTouchBar()
@@ -564,6 +565,9 @@ final class BarController: NSObject, NSTouchBarDelegate {
 
         bar.delegate = self
         bar.defaultItemIdentifiers = Self.homePage
+        // ClaudeBar (l'autre app) peut demander d'ouvrir MacBar
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(present),
+                                                            name: NSNotification.Name("fr.macbar.present"), object: nil)
         PrivateTouchBar.showCloseBox(true)
         PrivateTouchBar.addSystemTrayItem(trayItem)
         PrivateTouchBar.setControlStripPresence(Self.tray, true)
@@ -622,6 +626,11 @@ final class BarController: NSObject, NSTouchBarDelegate {
     @objc func present() { bar.defaultItemIdentifiers = Self.homePage; PrivateTouchBar.present(bar, tray: Self.tray) }
     @objc private func showProcs() { confirmPID = nil; rebuildProcs(); bar.defaultItemIdentifiers = Self.procPage }
     @objc private func showHome() { bar.defaultItemIdentifiers = Self.homePage }
+    /// Retourne à ClaudeBar si elle tourne.
+    @objc private func openClaudeBar() {
+        DistributedNotificationCenter.default().postNotificationName(NSNotification.Name("fr.claudebar.present"), object: nil,
+                                                                     userInfo: nil, deliverImmediately: true)
+    }
     /// Referme la barre et rend la Touch Bar normale.
     @objc func dismiss() { bar.defaultItemIdentifiers = Self.homePage; PrivateTouchBar.minimize(bar) }
     @objc func openActivityMonitor() {
@@ -637,6 +646,12 @@ final class BarController: NSObject, NSTouchBarDelegate {
                              target: self, action: #selector(dismiss))
             b.bezelColor = NSColor(white: 0.30, alpha: 1)
             b.widthAnchor.constraint(equalToConstant: 44).isActive = true
+            item.view = b
+        case Self.claude:
+            guard !NSRunningApplication.runningApplications(withBundleIdentifier: "fr.claudebar.app").isEmpty else { return nil }
+            let b = NSButton(title: "✳︎", target: self, action: #selector(openClaudeBar))
+            b.bezelColor = NSColor(srgbRed: 0.851, green: 0.467, blue: 0.341, alpha: 0.7)
+            b.font = NSFont.systemFont(ofSize: 15, weight: .bold)
             item.view = b
         case Self.cpu: item.view = cpuView
         case Self.mem: item.view = memView
