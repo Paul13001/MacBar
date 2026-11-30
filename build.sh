@@ -8,8 +8,11 @@ mkdir -p "$TMP"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
-swiftc -O main.swift -o "$APP/Contents/MacOS/MacBar" \
-  -module-cache-path "$TMP/mc" -framework AppKit -framework ServiceManagement -framework IOKit
+swiftc -O main.swift Details.swift Dashboard.swift -o "$APP/Contents/MacOS/MacBar" \
+  -module-cache-path "$TMP/mc" -framework AppKit -framework ServiceManagement -framework IOKit \
+  -framework SwiftUI -framework SceneKit -framework Charts
+# Petit outil administrateur pour les ventilateurs (installé seulement si tu l'actives)
+swiftc -O smc-helper.swift -o "$APP/Contents/Resources/smc-helper" -module-cache-path "$TMP/mc" -framework IOKit
 
 # Icône
 rm -rf "$TMP/AppIcon.iconset"

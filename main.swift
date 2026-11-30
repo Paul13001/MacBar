@@ -97,6 +97,22 @@ final class SMC {
         return r == kIOReturnSuccess && output.result == 0 ? output : nil
     }
 
+    /// Nombre total de clés SMC (pour lister tous les capteurs).
+    func keyCount() -> Int { Int(read("#KEY") ?? 0) }
+    /// Nom de la clé SMC n° i.
+    func key(at i: Int) -> String? {
+        guard isOpen else { return nil }
+        var p = SMCParam(); p.data8 = 8; p.data32 = UInt32(i)
+        guard let o = call(&p) else { return nil }
+        return Self.string(o.key)
+    }
+    /// Type de donnée d'une clé (« sp78 », « flt »…).
+    func type(of key: String) -> String? {
+        var p = SMCParam(); p.key = Self.code(key); p.data8 = 9
+        guard let o = call(&p), o.dataSize > 0 else { return nil }
+        return Self.string(o.dataType)
+    }
+
     /// Lit une clé SMC et la convertit en nombre (sp78, fpe2, flt, ui8/16/32).
     func read(_ key: String) -> Double? {
         guard isOpen else { return nil }
@@ -283,8 +299,10 @@ final class Monitor {
             }
             // Regroupe les sous-processus d'une même app (Chrome Helper…) sous le nom de l'app
             var merged: [String: ProcInfo] = [:]
+            // Une seule liste des apps ouvertes (au lieu d'une recherche par processus)
+            let apps = Dictionary(NSWorkspace.shared.runningApplications.map { ($0.processIdentifier, $0) }, uniquingKeysWith: { a, _ in a })
             for pr in list {
-                let app = NSRunningApplication(processIdentifier: pr.pid)
+                let app = apps[pr.pid]
                 let name = app?.localizedName ?? Self.friendly(pr.name)
                 if let m = merged[name] {
                     merged[name] = ProcInfo(pid: app != nil ? pr.pid : m.pid, name: name, cpu: m.cpu + pr.cpu, mem: m.mem + pr.mem)
@@ -818,9 +836,17 @@ final class MenuController: NSObject, NSMenuDelegate {
         let i = NSMenuItem(title: s, action: nil, keyEquivalent: ""); i.isEnabled = false; return i
     }
 
+    var onDashboard: (() -> Void)?
+    @objc private func openDashboard() { onDashboard?() }
+
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         let s = stats
+        let dash = NSMenuItem(title: "Ouvrir le tableau de bord", action: #selector(openDashboard), keyEquivalent: "d")
+        dash.target = self
+        dash.image = NSImage(systemSymbolName: "gauge.with.dots.needle.67percent", accessibilityDescription: nil)
+        menu.addItem(dash)
+        menu.addItem(.separator())
         menu.addItem(info("Processeur : \(Int(s.cpu * 100)) %"))
         menu.addItem(info("Mémoire : \(Fmt.bytes(s.memUsed)) / \(Fmt.bytes(s.memTotal))" + (s.swap > 0 ? " · swap \(Fmt.bytes(s.swap))" : "")))
         if let t = s.cpuTemp { menu.addItem(info("Température CPU : \(Int(t.rounded())) °C")) }
@@ -937,7 +963,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             self.heat.notify(temp: self.monitor.stats.cpuTemp ?? 92, culprit: self.monitor.stats.procs.first)
         }
+        menu.onDashboard = { [weak self] in self?.dashboard.show() }
         menu.install()
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(showDashboard),
+                                                            name: NSNotification.Name("fr.macbar.dashboard"), object: nil)
+        if CommandLine.arguments.contains("--dashboard") { dashboard.show() }
+        DistributedNotificationCenter.default().addObserver(forName: NSNotification.Name("fr.macbar.snapshot"), object: nil, queue: .main) {
+            [weak self] n in self?.dashboard.snapshot(to: n.object as? String ?? "/tmp/macbar-dashboard.png")
+        }
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.refresh() }
         timer?.tolerance = 0.3
@@ -948,8 +981,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         bar.update(monitor.stats)
         menu.update(monitor.stats)
         heat.check(monitor.stats)
+        dashboard.refresh(monitor.stats)
     }
     let heat = HeatAlert()
+    let dashboard = DashboardWindow()
+    @objc func showDashboard() { dashboard.show(); refresh() }
+
+    /// Double-clic sur l'app alors qu'elle tourne déjà : on ouvre le tableau de bord.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showDashboard(); return false
+    }
+    /// En quittant, les ventilateurs repassent en automatique.
+    func applicationWillTerminate(_ n: Notification) {
+        if FanControl.manualUsed { FanControl.allAuto() }
+    }
 }
 
 // MARK: - Modes ligne de commande

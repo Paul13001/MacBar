@@ -20,6 +20,22 @@ Le **menu 🌡** dans la barre des menus donne le détail : GPU, chaque ventilat
 
 Si [ClaudeBar](https://github.com/Paul13001/ClaudeBar) tourne aussi : macOS n'accepte le bouton que d'une seule app dans la bande de droite, alors MacBar y affiche deux boutons côte à côte, ✳︎ (ouvre ClaudeBar) et la température (ouvre MacBar).
 
+## Tableau de bord
+
+![Vue 3D du tableau de bord](vue-3d.png)
+
+Menu 🌡 → **Ouvrir le tableau de bord** (⌘D), ou double-clic sur l'app :
+
+- **Vue 3D du Mac** : la puce change de couleur avec la chaleur, les ventilateurs tournent à leur vraie vitesse, les cellules de batterie s'allument selon la charge. Glisse pour tourner, pince pour zoomer.
+- **Processeur** : utilisation, charge 1/5/15 min, courbe, chaque cœur.
+- **Mémoire** : apps, câblée, compressée, cache, swap, pression.
+- **Batterie** : santé, capacité actuelle / d'origine, cycles, température, tension, courant, watts, chargeur.
+- **Tous les capteurs de température** du Mac (une quarantaine sur un MacBook Pro 2019), rangés par zone.
+- **Cartes graphiques**, **réseau**, **disque** (débits et espace) et **apps les plus gourmandes**.
+- **Ventilateurs** : Auto, Manuel (curseur) ou Max. Il faut activer le contrôle une fois (mot de passe administrateur) : un petit outil `smc-helper` est installé dans `/Library/Application Support/MacBar/`. Il n'accepte que « auto » ou une vitesse entre le minimum et le maximum de chaque ventilateur. Tout repasse en automatique quand MacBar quitte, et la protection thermique du Mac reste active.
+
+Les mesures détaillées ne tournent que quand la fenêtre est ouverte.
+
 ## Installation
 
 Il faut un Mac avec Touch Bar, macOS 13 ou plus récent, et les outils en ligne de commande Xcode (`xcode-select --install`).
