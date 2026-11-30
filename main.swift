@@ -575,15 +575,22 @@ final class BarController: NSObject, NSTouchBarDelegate {
     /// MacBar a sa place dans la bande de droite. On la prend au lancement et quand ClaudeBar la rend
     /// (pas en boucle : ClaudeBar l'emprunte le temps d'ouvrir sa barre).
     private var ownsStrip = false
+    private var pausedAt: Date?
     private func claimStripIfAlone() {
-        guard !ownsStrip else { return }
-        PrivateTouchBar.addSystemTrayItem(trayItem)
+        if !ownsStrip {
+            PrivateTouchBar.addSystemTrayItem(trayItem)
+            ownsStrip = true
+            let c = DistributedNotificationCenter.default()
+            c.addObserver(self, selector: #selector(reclaim), name: NSNotification.Name("fr.macbar.reclaim"), object: nil)
+            c.addObserver(self, selector: #selector(pause), name: NSNotification.Name("fr.macbar.pause"), object: nil)
+            c.addObserver(self, selector: #selector(dismiss), name: NSNotification.Name("fr.macbar.dismiss"), object: nil)
+        }
+        // ClaudeBar ouverte (elle envoie « pause » chaque seconde) : on lui laisse la bande
+        if let p = pausedAt, Date().timeIntervalSince(p) < 3 { return }
         PrivateTouchBar.setControlStripPresence(Self.tray, true)
-        ownsStrip = true
-        DistributedNotificationCenter.default().addObserver(self, selector: #selector(reclaim),
-                                                            name: NSNotification.Name("fr.macbar.reclaim"), object: nil)
     }
-    @objc private func reclaim() { PrivateTouchBar.setControlStripPresence(Self.tray, true) }
+    @objc private func pause() { pausedAt = Date() }
+    @objc private func reclaim() { pausedAt = nil; PrivateTouchBar.setControlStripPresence(Self.tray, true) }
 
     func update(_ s: Stats) {
         stats = s
