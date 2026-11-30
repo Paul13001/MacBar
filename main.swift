@@ -496,6 +496,11 @@ enum PrivateTouchBar {
         }
         return true
     }
+    static func minimize(_ bar: NSTouchBar) {
+        if !callClass(NSTouchBar.self, "minimizeSystemModalTouchBar:", bar) {
+            callClass(NSTouchBar.self, "minimizeSystemModalFunctionBar:", bar)
+        }
+    }
     static func addSystemTrayItem(_ item: NSTouchBarItem) { callClass(NSTouchBarItem.self, "addSystemTrayItem:", item) }
     static func present(_ bar: NSTouchBar, tray: NSTouchBarItem.Identifier) {
         let id = tray.rawValue as NSString
@@ -524,9 +529,10 @@ final class BarController: NSObject, NSTouchBarDelegate {
     static let back = NSTouchBarItem.Identifier("fr.macbar.back")
     static let procList = NSTouchBarItem.Identifier("fr.macbar.procs")
     static let activity = NSTouchBarItem.Identifier("fr.macbar.activity")
+    static let close = NSTouchBarItem.Identifier("fr.macbar.close")
 
-    static let homePage: [NSTouchBarItem.Identifier] = [cpu, mem, temp, top, net, batt]
-    static let procPage: [NSTouchBarItem.Identifier] = [back, procList, activity]
+    static let homePage: [NSTouchBarItem.Identifier] = [close, cpu, mem, temp, top, net, batt]
+    static let procPage: [NSTouchBarItem.Identifier] = [close, back, procList, activity]
 
     let bar = NSTouchBar()
     private var trayItem: NSCustomTouchBarItem!
@@ -616,6 +622,8 @@ final class BarController: NSObject, NSTouchBarDelegate {
     @objc func present() { bar.defaultItemIdentifiers = Self.homePage; PrivateTouchBar.present(bar, tray: Self.tray) }
     @objc private func showProcs() { confirmPID = nil; rebuildProcs(); bar.defaultItemIdentifiers = Self.procPage }
     @objc private func showHome() { bar.defaultItemIdentifiers = Self.homePage }
+    /// Referme la barre et rend la Touch Bar normale.
+    @objc func dismiss() { bar.defaultItemIdentifiers = Self.homePage; PrivateTouchBar.minimize(bar) }
     @objc func openActivityMonitor() {
         NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: "/System/Applications/Utilities/Activity Monitor.app"),
                                            configuration: NSWorkspace.OpenConfiguration())
@@ -624,6 +632,12 @@ final class BarController: NSObject, NSTouchBarDelegate {
     func touchBar(_ touchBar: NSTouchBar, makeItemForIdentifier id: NSTouchBarItem.Identifier) -> NSTouchBarItem? {
         let item = NSCustomTouchBarItem(identifier: id)
         switch id {
+        case Self.close:
+            let b = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: "Fermer")!,
+                             target: self, action: #selector(dismiss))
+            b.bezelColor = NSColor(white: 0.30, alpha: 1)
+            b.widthAnchor.constraint(equalToConstant: 44).isActive = true
+            item.view = b
         case Self.cpu: item.view = cpuView
         case Self.mem: item.view = memView
         case Self.temp: item.view = tempView
