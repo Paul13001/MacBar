@@ -606,7 +606,6 @@ final class BarController: NSObject, NSTouchBarDelegate {
             c.addObserver(self, selector: #selector(reclaim), name: NSNotification.Name("fr.macbar.reclaim"), object: nil)
             c.addObserver(self, selector: #selector(pause), name: NSNotification.Name("fr.macbar.pause"), object: nil)
             c.addObserver(self, selector: #selector(claudeStatus(_:)), name: NSNotification.Name("fr.macbar.claude"), object: nil)
-            c.addObserver(self, selector: #selector(musicStatus(_:)), name: NSNotification.Name("fr.macbar.music"), object: nil)
             c.addObserver(self, selector: #selector(dismiss), name: NSNotification.Name("fr.macbar.dismiss"), object: nil)
         }
         // ClaudeBar ouverte (elle envoie « pause » chaque seconde) : on lui laisse la bande
@@ -621,7 +620,6 @@ final class BarController: NSObject, NSTouchBarDelegate {
         for v in [cpuView, memView, tempView, battView, netView, topView] as [StatsView] { v.stats = s }
         if bar.defaultItemIdentifiers == Self.procPage { rebuildProcs() }
         if claudeSeen != nil && !showsClaude { claudeSeen = nil; claudeState = nil }
-        if musicSeen != nil && !showsMusic { musicSeen = nil }
         updateTray()
         claimStripIfAlone()
     }
@@ -639,19 +637,6 @@ final class BarController: NSObject, NSTouchBarDelegate {
         return Date().timeIntervalSince(t) < 6
     }
 
-    // État de MusicBar (envoyé chaque seconde)
-    private var musicPlaying = false
-    private var musicSeen: Date?
-    @objc private func musicStatus(_ n: Notification) {
-        musicSeen = Date()
-        let p = n.userInfo?["playing"] as? Bool ?? false
-        if p != musicPlaying || tray.pills.count < 2 { musicPlaying = p; updateTray() }
-    }
-    private var showsMusic: Bool {
-        guard let t = musicSeen else { return false }
-        return Date().timeIntervalSince(t) < 6
-    }
-
     /// Une pastille de la bande de droite (dessinée comme un bouton séparé).
     struct TrayPill { let id: String; let text: String; let color: NSColor; let fill: NSColor; let width: CGFloat; let size: CGFloat }
     private var tray: (pills: [TrayPill], image: NSImage?) = ([], nil)
@@ -664,11 +649,8 @@ final class BarController: NSObject, NSTouchBarDelegate {
         let hot = (stats.cpuTemp ?? 0) >= 88 || stats.cpu >= 0.9
         var pills: [TrayPill] = []
         if showsClaude { pills.append(TrayPill(id: "claude", text: "✳︎", color: claudeColor, fill: Self.pillFill, width: 32, size: 17)) }
-        if showsMusic {
-            pills.append(TrayPill(id: "music", text: "♫", color: musicPlaying ? Theme.green : Theme.dim, fill: Self.pillFill, width: 32, size: 16))
-        }
         if !pills.isEmpty {
-            // Plusieurs boutons dessinés côte à côte : ✳︎ (ClaudeBar), ♫ (MusicBar), température (MacBar)
+            // Boutons dessinés côte à côte : ✳︎ (ClaudeBar), température (MacBar)
             pills.append(TrayPill(id: "mac", text: parts[0], color: .white,
                                   fill: hot ? Theme.red.withAlphaComponent(0.7) : Self.pillFill, width: 42, size: 13))
             trayButton.isBordered = false   // pas de cadre commun : des boutons séparés
@@ -730,7 +712,6 @@ final class BarController: NSObject, NSTouchBarDelegate {
         macLog("tap x=\(Int(tx)) → \(hit)")
         switch hit {
         case "claude": post("fr.claudebar.present")
-        case "music": post("fr.musicbar.present")
         default: present()
         }
     }
