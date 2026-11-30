@@ -532,7 +532,7 @@ final class BarController: NSObject, NSTouchBarDelegate {
     static let close = NSTouchBarItem.Identifier("fr.macbar.close")
     static let claude = NSTouchBarItem.Identifier("fr.macbar.claude")
 
-    static let homePage: [NSTouchBarItem.Identifier] = [close, cpu, mem, temp, top, net, batt, claude]
+    static let homePage: [NSTouchBarItem.Identifier] = [close, cpu, mem, temp, top, net, batt]
     static let procPage: [NSTouchBarItem.Identifier] = [close, back, procList, activity]
 
     let bar = NSTouchBar()
@@ -569,8 +569,25 @@ final class BarController: NSObject, NSTouchBarDelegate {
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(present),
                                                             name: NSNotification.Name("fr.macbar.present"), object: nil)
         PrivateTouchBar.showCloseBox(true)
-        PrivateTouchBar.addSystemTrayItem(trayItem)
-        PrivateTouchBar.setControlStripPresence(Self.tray, true)
+        claimStripIfAlone()
+    }
+
+    /// macOS n'affiche le bouton que d'une seule app dans la bande de droite.
+    /// Si ClaudeBar tourne, c'est elle qui affiche notre bouton 🌡 à côté du sien ; sinon on prend la place.
+    private var ownsStrip = false
+    private var claudeBarRunning: Bool {
+        !NSRunningApplication.runningApplications(withBundleIdentifier: "fr.claudebar.app").isEmpty
+    }
+    private func claimStripIfAlone() {
+        let alone = !claudeBarRunning
+        if alone && !ownsStrip {
+            PrivateTouchBar.addSystemTrayItem(trayItem)
+            PrivateTouchBar.setControlStripPresence(Self.tray, true)
+            ownsStrip = true
+        } else if !alone && ownsStrip {
+            PrivateTouchBar.setControlStripPresence(Self.tray, false)
+            ownsStrip = false
+        }
     }
 
     func update(_ s: Stats) {
@@ -578,6 +595,7 @@ final class BarController: NSObject, NSTouchBarDelegate {
         for v in [cpuView, memView, tempView, battView, netView, topView] as [StatsView] { v.stats = s }
         if bar.defaultItemIdentifiers == Self.procPage { rebuildProcs() }
         updateTray()
+        claimStripIfAlone()
     }
 
     private func updateTray() {
@@ -586,6 +604,9 @@ final class BarController: NSObject, NSTouchBarDelegate {
         parts.append("\(Int(stats.cpu * 100)) %")
         let hot = (stats.cpuTemp ?? 0) >= 88 || stats.cpu >= 0.9
         trayButton.bezelColor = hot ? Theme.red.withAlphaComponent(0.6) : NSColor(white: 0.22, alpha: 1)
+        DistributedNotificationCenter.default().postNotificationName(
+            NSNotification.Name("fr.macbar.status"), object: nil,
+            userInfo: ["title": parts.joined(separator: " · "), "short": parts[0], "hot": hot], deliverImmediately: true)
         trayButton.attributedTitle = NSAttributedString(string: parts.joined(separator: " · "), attributes: [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.white])
     }
@@ -626,11 +647,6 @@ final class BarController: NSObject, NSTouchBarDelegate {
     @objc func present() { bar.defaultItemIdentifiers = Self.homePage; PrivateTouchBar.present(bar, tray: Self.tray) }
     @objc private func showProcs() { confirmPID = nil; rebuildProcs(); bar.defaultItemIdentifiers = Self.procPage }
     @objc private func showHome() { bar.defaultItemIdentifiers = Self.homePage }
-    /// Retourne à ClaudeBar si elle tourne.
-    @objc private func openClaudeBar() {
-        DistributedNotificationCenter.default().postNotificationName(NSNotification.Name("fr.claudebar.present"), object: nil,
-                                                                     userInfo: nil, deliverImmediately: true)
-    }
     /// Referme la barre et rend la Touch Bar normale.
     @objc func dismiss() { bar.defaultItemIdentifiers = Self.homePage; PrivateTouchBar.minimize(bar) }
     @objc func openActivityMonitor() {
@@ -646,12 +662,6 @@ final class BarController: NSObject, NSTouchBarDelegate {
                              target: self, action: #selector(dismiss))
             b.bezelColor = NSColor(white: 0.30, alpha: 1)
             b.widthAnchor.constraint(equalToConstant: 44).isActive = true
-            item.view = b
-        case Self.claude:
-            guard !NSRunningApplication.runningApplications(withBundleIdentifier: "fr.claudebar.app").isEmpty else { return nil }
-            let b = NSButton(title: "✳︎", target: self, action: #selector(openClaudeBar))
-            b.bezelColor = NSColor(srgbRed: 0.851, green: 0.467, blue: 0.341, alpha: 0.7)
-            b.font = NSFont.systemFont(ofSize: 15, weight: .bold)
             item.view = b
         case Self.cpu: item.view = cpuView
         case Self.mem: item.view = memView
