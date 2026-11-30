@@ -518,6 +518,27 @@ enum PrivateTouchBar {
 
 // MARK: - Contrôleur Touch Bar
 
+/// Bouton de la bande de droite qui retient où le doigt a touché (pour le couper en deux).
+final class SplitButton: NSButton {
+    var lastTouchX: CGFloat?
+    override func touchesBegan(with event: NSEvent) {
+        if let t = event.touches(matching: .began, in: self).first { lastTouchX = t.location(in: self).x }
+        super.touchesBegan(with: event)
+    }
+    /// Position du toucher en cours, sinon la dernière retenue.
+    func touchX() -> CGFloat? {
+        if let e = NSApp.currentEvent, let t = e.allTouches().first { return t.location(in: self).x }
+        return lastTouchX
+    }
+}
+
+func macLog(_ s: String) {
+    let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/MacBar.log")
+    let line = "\(Date()) \(s)\n"
+    if let h = try? FileHandle(forWritingTo: url) { h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close() }
+    else { try? line.write(to: url, atomically: true, encoding: .utf8) }
+}
+
 final class BarController: NSObject, NSTouchBarDelegate {
     static let tray = NSTouchBarItem.Identifier("fr.macbar.tray")
     static let cpu = NSTouchBarItem.Identifier("fr.macbar.cpu")
@@ -537,7 +558,7 @@ final class BarController: NSObject, NSTouchBarDelegate {
 
     let bar = NSTouchBar()
     private var trayItem: NSCustomTouchBarItem!
-    private let trayButton = NSButton(title: "", target: nil, action: nil)
+    private let trayButton = SplitButton(title: "", target: nil, action: nil)
     private let cpuView = CPUView(width: 170), memView = MemoryView(width: 150), tempView = TempView(width: 150)
     private let battView = BatteryView(width: 110), netView = NetworkView(width: 105), topView = TopView(width: 200)
     private let procStack = NSStackView()
@@ -547,7 +568,7 @@ final class BarController: NSObject, NSTouchBarDelegate {
 
     func install() {
         trayButton.target = self
-        trayButton.action = #selector(present)
+        trayButton.action = #selector(trayTapped)
         trayButton.bezelColor = NSColor(white: 0.22, alpha: 1)
         trayItem = NSCustomTouchBarItem(identifier: Self.tray)
         trayItem.view = trayButton
@@ -583,6 +604,7 @@ final class BarController: NSObject, NSTouchBarDelegate {
             let c = DistributedNotificationCenter.default()
             c.addObserver(self, selector: #selector(reclaim), name: NSNotification.Name("fr.macbar.reclaim"), object: nil)
             c.addObserver(self, selector: #selector(pause), name: NSNotification.Name("fr.macbar.pause"), object: nil)
+            c.addObserver(self, selector: #selector(claudeStatus(_:)), name: NSNotification.Name("fr.macbar.claude"), object: nil)
             c.addObserver(self, selector: #selector(dismiss), name: NSNotification.Name("fr.macbar.dismiss"), object: nil)
         }
         // ClaudeBar ouverte (elle envoie « pause » chaque seconde) : on lui laisse la bande
@@ -596,8 +618,22 @@ final class BarController: NSObject, NSTouchBarDelegate {
         stats = s
         for v in [cpuView, memView, tempView, battView, netView, topView] as [StatsView] { v.stats = s }
         if bar.defaultItemIdentifiers == Self.procPage { rebuildProcs() }
+        if claudeSeen != nil && !showsClaude { claudeSeen = nil; claudeState = nil }
         updateTray()
         claimStripIfAlone()
+    }
+
+    // État de ClaudeBar (envoyé chaque seconde) : « work », « perm », « done », « idle »
+    private var claudeState: String?
+    private var claudeSeen: Date?
+    @objc private func claudeStatus(_ n: Notification) {
+        claudeSeen = Date()
+        let st = n.userInfo?["state"] as? String ?? "idle"
+        if st != claudeState { claudeState = st; updateTray() }
+    }
+    private var showsClaude: Bool {
+        guard let t = claudeSeen else { return false }
+        return Date().timeIntervalSince(t) < 6
     }
 
     private func updateTray() {
@@ -605,9 +641,60 @@ final class BarController: NSObject, NSTouchBarDelegate {
         if let t = stats.cpuTemp { parts.append("\(Int(t.rounded()))°") }
         parts.append("\(Int(stats.cpu * 100)) %")
         let hot = (stats.cpuTemp ?? 0) >= 88 || stats.cpu >= 0.9
-        trayButton.bezelColor = hot ? Theme.red.withAlphaComponent(0.6) : NSColor(white: 0.22, alpha: 1)
-        trayButton.attributedTitle = NSAttributedString(string: parts.joined(separator: " · "), attributes: [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.white])
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
+        if showsClaude {
+            // Deux boutons dessinés : ✳︎ (ClaudeBar) | température (MacBar)
+            trayButton.isBordered = false   // pas de cadre commun : deux boutons séparés
+            trayButton.attributedTitle = NSAttributedString(string: "")
+            trayButton.imagePosition = .imageOnly
+            trayButton.image = Self.splitImage(left: "✳︎", leftColor: claudeColor, right: parts[0], rightHot: hot)
+        } else {
+            trayButton.image = nil
+            trayButton.isBordered = true
+            trayButton.imagePosition = .noImage
+            trayButton.bezelColor = hot ? Theme.red.withAlphaComponent(0.6) : NSColor(white: 0.22, alpha: 1)
+            trayButton.attributedTitle = NSAttributedString(string: parts.joined(separator: " · "), attributes: [
+                .font: font, .foregroundColor: NSColor.white])
+        }
+    }
+    private var claudeColor: NSColor {
+        switch claudeState {
+        case "perm": return .systemYellow
+        case "done": return Theme.green
+        default: return NSColor(srgbRed: 0.851, green: 0.467, blue: 0.341, alpha: 1)
+        }
+    }
+
+    static let leftWidth: CGFloat = 32, rightWidth: CGFloat = 42
+    /// Image de deux pastilles côte à côte (comme deux boutons).
+    static func splitImage(left: String, leftColor: NSColor, right: String, rightHot: Bool) -> NSImage {
+        let h: CGFloat = 30, gap: CGFloat = 5
+        let size = NSSize(width: leftWidth + gap + rightWidth, height: h)
+        return NSImage(size: size, flipped: false) { _ in
+            func pill(_ r: NSRect, _ fill: NSColor, _ text: String, _ color: NSColor, _ fs: CGFloat) {
+                fill.setFill(); NSBezierPath(roundedRect: r, xRadius: 5, yRadius: 5).fill()
+                let a: [NSAttributedString.Key: Any] = [.font: NSFont.monospacedDigitSystemFont(ofSize: fs, weight: .bold), .foregroundColor: color]
+                let ts = (text as NSString).size(withAttributes: a)
+                (text as NSString).draw(at: NSPoint(x: r.midX - ts.width / 2, y: r.midY - ts.height / 2), withAttributes: a)
+            }
+            pill(NSRect(x: 0, y: 0, width: leftWidth, height: h), NSColor(white: 0.21, alpha: 1), left, leftColor, 17)
+            pill(NSRect(x: leftWidth + gap, y: 0, width: rightWidth, height: h),
+                 rightHot ? Theme.red.withAlphaComponent(0.7) : NSColor(white: 0.21, alpha: 1), right, .white, 13)
+            return true
+        }
+    }
+
+    /// Un seul bouton (seul moyen pour que les touchers passent) : la moitié gauche ouvre ClaudeBar, la droite MacBar.
+    @objc private func trayTapped() {
+        let x = trayButton.touchX()
+        let w = trayButton.bounds.width
+        macLog("tap x=\(x.map { String(format: "%.0f", $0) } ?? "nil") largeur=\(Int(w)) claude=\(showsClaude)")
+        if showsClaude, let x, x < w * 0.43 {
+            DistributedNotificationCenter.default().postNotificationName(NSNotification.Name("fr.claudebar.present"), object: nil,
+                                                                         userInfo: nil, deliverImmediately: true)
+        } else {
+            present()
+        }
     }
 
     private func rebuildProcs() {
