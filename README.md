@@ -17,7 +17,7 @@ Le bouton dans la bande de droite de la Touch Bar montre la température et le C
 
 Le **menu 🌡** dans la barre des menus donne le détail : GPU, chaque ventilateur, swap, disque libre, apps gourmandes avec « Quitter », Moniteur d'activité et lancement au démarrage.
 
-Si [ClaudeBar](https://github.com/Paul13001/ClaudeBar) tourne aussi : macOS n'affiche le bouton que d'une seule app dans la bande de droite, donc ClaudeBar y place deux boutons séparés, son ✳︎ et la température de MacBar (qui ouvre MacBar).
+Si [ClaudeBar](https://github.com/Paul13001/ClaudeBar) tourne aussi : macOS n'accepte le bouton que d'une seule app dans la bande de droite, et c'est MacBar qui la garde. ClaudeBar s'ouvre avec ⌃⌥C.
 
 ## Installation
 

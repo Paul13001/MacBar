@@ -572,23 +572,18 @@ final class BarController: NSObject, NSTouchBarDelegate {
         claimStripIfAlone()
     }
 
-    /// macOS n'affiche le bouton que d'une seule app dans la bande de droite.
-    /// Si ClaudeBar tourne, c'est elle qui affiche notre bouton 🌡 à côté du sien ; sinon on prend la place.
+    /// MacBar a sa place dans la bande de droite. On la prend au lancement et quand ClaudeBar la rend
+    /// (pas en boucle : ClaudeBar l'emprunte le temps d'ouvrir sa barre).
     private var ownsStrip = false
-    private var claudeBarRunning: Bool {
-        !NSRunningApplication.runningApplications(withBundleIdentifier: "fr.claudebar.app").isEmpty
-    }
     private func claimStripIfAlone() {
-        let alone = !claudeBarRunning
-        if alone && !ownsStrip {
-            PrivateTouchBar.addSystemTrayItem(trayItem)
-            PrivateTouchBar.setControlStripPresence(Self.tray, true)
-            ownsStrip = true
-        } else if !alone && ownsStrip {
-            PrivateTouchBar.setControlStripPresence(Self.tray, false)
-            ownsStrip = false
-        }
+        guard !ownsStrip else { return }
+        PrivateTouchBar.addSystemTrayItem(trayItem)
+        PrivateTouchBar.setControlStripPresence(Self.tray, true)
+        ownsStrip = true
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(reclaim),
+                                                            name: NSNotification.Name("fr.macbar.reclaim"), object: nil)
     }
+    @objc private func reclaim() { PrivateTouchBar.setControlStripPresence(Self.tray, true) }
 
     func update(_ s: Stats) {
         stats = s
@@ -604,9 +599,6 @@ final class BarController: NSObject, NSTouchBarDelegate {
         parts.append("\(Int(stats.cpu * 100)) %")
         let hot = (stats.cpuTemp ?? 0) >= 88 || stats.cpu >= 0.9
         trayButton.bezelColor = hot ? Theme.red.withAlphaComponent(0.6) : NSColor(white: 0.22, alpha: 1)
-        DistributedNotificationCenter.default().postNotificationName(
-            NSNotification.Name("fr.macbar.status"), object: nil,
-            userInfo: ["title": parts.joined(separator: " · "), "short": parts[0], "hot": hot], deliverImmediately: true)
         trayButton.attributedTitle = NSAttributedString(string: parts.joined(separator: " · "), attributes: [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.white])
     }
