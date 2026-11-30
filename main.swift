@@ -7,6 +7,7 @@ import IOKit
 import IOKit.ps
 import ServiceManagement
 import Darwin
+import UserNotifications
 
 // MARK: - Thème
 
@@ -605,6 +606,7 @@ final class BarController: NSObject, NSTouchBarDelegate {
             c.addObserver(self, selector: #selector(reclaim), name: NSNotification.Name("fr.macbar.reclaim"), object: nil)
             c.addObserver(self, selector: #selector(pause), name: NSNotification.Name("fr.macbar.pause"), object: nil)
             c.addObserver(self, selector: #selector(claudeStatus(_:)), name: NSNotification.Name("fr.macbar.claude"), object: nil)
+            c.addObserver(self, selector: #selector(musicStatus(_:)), name: NSNotification.Name("fr.macbar.music"), object: nil)
             c.addObserver(self, selector: #selector(dismiss), name: NSNotification.Name("fr.macbar.dismiss"), object: nil)
         }
         // ClaudeBar ouverte (elle envoie « pause » chaque seconde) : on lui laisse la bande
@@ -619,6 +621,7 @@ final class BarController: NSObject, NSTouchBarDelegate {
         for v in [cpuView, memView, tempView, battView, netView, topView] as [StatsView] { v.stats = s }
         if bar.defaultItemIdentifiers == Self.procPage { rebuildProcs() }
         if claudeSeen != nil && !showsClaude { claudeSeen = nil; claudeState = nil }
+        if musicSeen != nil && !showsMusic { musicSeen = nil }
         updateTray()
         claimStripIfAlone()
     }
@@ -636,25 +639,52 @@ final class BarController: NSObject, NSTouchBarDelegate {
         return Date().timeIntervalSince(t) < 6
     }
 
+    // État de MusicBar (envoyé chaque seconde)
+    private var musicPlaying = false
+    private var musicSeen: Date?
+    @objc private func musicStatus(_ n: Notification) {
+        musicSeen = Date()
+        let p = n.userInfo?["playing"] as? Bool ?? false
+        if p != musicPlaying || tray.pills.count < 2 { musicPlaying = p; updateTray() }
+    }
+    private var showsMusic: Bool {
+        guard let t = musicSeen else { return false }
+        return Date().timeIntervalSince(t) < 6
+    }
+
+    /// Une pastille de la bande de droite (dessinée comme un bouton séparé).
+    struct TrayPill { let id: String; let text: String; let color: NSColor; let fill: NSColor; let width: CGFloat; let size: CGFloat }
+    private var tray: (pills: [TrayPill], image: NSImage?) = ([], nil)
+    static let pillFill = NSColor(white: 0.21, alpha: 1), pillGap: CGFloat = 5
+
     private func updateTray() {
         var parts: [String] = []
         if let t = stats.cpuTemp { parts.append("\(Int(t.rounded()))°") }
         parts.append("\(Int(stats.cpu * 100)) %")
         let hot = (stats.cpuTemp ?? 0) >= 88 || stats.cpu >= 0.9
-        let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
-        if showsClaude {
-            // Deux boutons dessinés : ✳︎ (ClaudeBar) | température (MacBar)
-            trayButton.isBordered = false   // pas de cadre commun : deux boutons séparés
+        var pills: [TrayPill] = []
+        if showsClaude { pills.append(TrayPill(id: "claude", text: "✳︎", color: claudeColor, fill: Self.pillFill, width: 32, size: 17)) }
+        if showsMusic {
+            pills.append(TrayPill(id: "music", text: "♫", color: musicPlaying ? Theme.green : Theme.dim, fill: Self.pillFill, width: 32, size: 16))
+        }
+        if !pills.isEmpty {
+            // Plusieurs boutons dessinés côte à côte : ✳︎ (ClaudeBar), ♫ (MusicBar), température (MacBar)
+            pills.append(TrayPill(id: "mac", text: parts[0], color: .white,
+                                  fill: hot ? Theme.red.withAlphaComponent(0.7) : Self.pillFill, width: 42, size: 13))
+            trayButton.isBordered = false   // pas de cadre commun : des boutons séparés
             trayButton.attributedTitle = NSAttributedString(string: "")
             trayButton.imagePosition = .imageOnly
-            trayButton.image = Self.splitImage(left: "✳︎", leftColor: claudeColor, right: parts[0], rightHot: hot)
+            let img = Self.pillsImage(pills)
+            tray = (pills, img)
+            trayButton.image = img
         } else {
+            tray = ([], nil)
             trayButton.image = nil
             trayButton.isBordered = true
             trayButton.imagePosition = .noImage
             trayButton.bezelColor = hot ? Theme.red.withAlphaComponent(0.6) : NSColor(white: 0.22, alpha: 1)
             trayButton.attributedTitle = NSAttributedString(string: parts.joined(separator: " · "), attributes: [
-                .font: font, .foregroundColor: NSColor.white])
+                .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.white])
         }
     }
     private var claudeColor: NSColor {
@@ -665,36 +695,48 @@ final class BarController: NSObject, NSTouchBarDelegate {
         }
     }
 
-    static let leftWidth: CGFloat = 32, rightWidth: CGFloat = 42
-    /// Image de deux pastilles côte à côte (comme deux boutons).
-    static func splitImage(left: String, leftColor: NSColor, right: String, rightHot: Bool) -> NSImage {
-        let h: CGFloat = 30, gap: CGFloat = 5
-        let size = NSSize(width: leftWidth + gap + rightWidth, height: h)
-        return NSImage(size: size, flipped: false) { _ in
-            func pill(_ r: NSRect, _ fill: NSColor, _ text: String, _ color: NSColor, _ fs: CGFloat) {
-                fill.setFill(); NSBezierPath(roundedRect: r, xRadius: 5, yRadius: 5).fill()
-                let a: [NSAttributedString.Key: Any] = [.font: NSFont.monospacedDigitSystemFont(ofSize: fs, weight: .bold), .foregroundColor: color]
-                let ts = (text as NSString).size(withAttributes: a)
-                (text as NSString).draw(at: NSPoint(x: r.midX - ts.width / 2, y: r.midY - ts.height / 2), withAttributes: a)
+    static func pillsImage(_ pills: [TrayPill]) -> NSImage {
+        let h: CGFloat = 30
+        let w = pills.reduce(0) { $0 + $1.width } + pillGap * CGFloat(pills.count - 1)
+        return NSImage(size: NSSize(width: w, height: h), flipped: false) { _ in
+            var x: CGFloat = 0
+            for p in pills {
+                let r = NSRect(x: x, y: 0, width: p.width, height: h)
+                p.fill.setFill(); NSBezierPath(roundedRect: r, xRadius: 5, yRadius: 5).fill()
+                let a: [NSAttributedString.Key: Any] = [.font: NSFont.monospacedDigitSystemFont(ofSize: p.size, weight: .bold),
+                                                        .foregroundColor: p.color]
+                let ts = (p.text as NSString).size(withAttributes: a)
+                (p.text as NSString).draw(at: NSPoint(x: r.midX - ts.width / 2, y: r.midY - ts.height / 2), withAttributes: a)
+                x += p.width + pillGap
             }
-            pill(NSRect(x: 0, y: 0, width: leftWidth, height: h), NSColor(white: 0.21, alpha: 1), left, leftColor, 17)
-            pill(NSRect(x: leftWidth + gap, y: 0, width: rightWidth, height: h),
-                 rightHot ? Theme.red.withAlphaComponent(0.7) : NSColor(white: 0.21, alpha: 1), right, .white, 13)
             return true
         }
     }
 
-    /// Un seul bouton (seul moyen pour que les touchers passent) : la moitié gauche ouvre ClaudeBar, la droite MacBar.
+    /// Un seul bouton (seul moyen pour que les touchers passent) : on regarde quelle pastille a été touchée.
     @objc private func trayTapped() {
-        let x = trayButton.touchX()
+        guard let img = tray.image, !tray.pills.isEmpty else { present(); return }
         let w = trayButton.bounds.width
-        macLog("tap x=\(x.map { String(format: "%.0f", $0) } ?? "nil") largeur=\(Int(w)) claude=\(showsClaude)")
-        if showsClaude, let x, x < w * 0.43 {
-            DistributedNotificationCenter.default().postNotificationName(NSNotification.Name("fr.claudebar.present"), object: nil,
-                                                                         userInfo: nil, deliverImmediately: true)
-        } else {
-            present()
+        guard let tx = trayButton.touchX() else { present(); return }
+        // L'image est centrée dans le bouton (et parfois réduite)
+        let scale = min(1, w / img.size.width)
+        let x = (tx - (w - img.size.width * scale) / 2) / scale
+        var edge: CGFloat = 0, hit = tray.pills.last!.id
+        for p in tray.pills {
+            edge += p.width + Self.pillGap / 2
+            if x < edge { hit = p.id; break }
+            edge += Self.pillGap / 2
         }
+        macLog("tap x=\(Int(tx)) → \(hit)")
+        switch hit {
+        case "claude": post("fr.claudebar.present")
+        case "music": post("fr.musicbar.present")
+        default: present()
+        }
+    }
+    private func post(_ name: String) {
+        DistributedNotificationCenter.default().postNotificationName(NSNotification.Name(name), object: nil,
+                                                                     userInfo: nil, deliverImmediately: true)
     }
 
     private func rebuildProcs() {
@@ -834,6 +876,8 @@ final class MenuController: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
         let tb = NSMenuItem(title: "Ouvrir sur la Touch Bar", action: #selector(openBar), keyEquivalent: "t"); tb.target = self
         menu.addItem(tb)
+        let ht = NSMenuItem(title: "Tester l'alerte surchauffe", action: #selector(testHeat), keyEquivalent: ""); ht.target = self
+        menu.addItem(ht)
         let am = NSMenuItem(title: "Moniteur d'activité", action: #selector(openActivity), keyEquivalent: "m"); am.target = self
         menu.addItem(am)
         let login = NSMenuItem(title: "Lancer au démarrage", action: #selector(toggleLogin), keyEquivalent: ""); login.target = self
@@ -845,12 +889,55 @@ final class MenuController: NSObject, NSMenuDelegate {
 
     @objc private func quitApp(_ sender: NSMenuItem) { NSRunningApplication(processIdentifier: Int32(sender.tag))?.terminate() }
     @objc private func openBar() { bar?.present() }
+    var onTestHeat: (() -> Void)?
+    @objc private func testHeat() { onTestHeat?() }
     @objc private func openActivity() { bar?.openActivityMonitor() }
     @objc private func toggleLogin() {
         do {
             if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() }
             else { try SMAppService.mainApp.register() }
         } catch { NSSound.beep() }
+    }
+}
+
+// MARK: - Alerte surchauffe
+
+/// Prévient si le processeur reste au-dessus de 90 °C plus d'une minute (une fois toutes les 10 min au plus).
+final class HeatAlert: NSObject, UNUserNotificationCenterDelegate {
+    static let limit = 90.0
+    private var hotSince: Date?
+    private var lastAlert: Date?
+    private var asked = false
+
+    func check(_ s: Stats) {
+        guard let t = s.cpuTemp, t >= Self.limit else { hotSince = nil; return }
+        let now = Date()
+        if hotSince == nil { hotSince = now }
+        guard now.timeIntervalSince(hotSince!) >= 60 else { return }
+        if let l = lastAlert, now.timeIntervalSince(l) < 600 { return }
+        lastAlert = now
+        notify(temp: t, culprit: s.procs.first)
+    }
+
+    func notify(temp: Double, culprit: ProcInfo?) {
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        center.requestAuthorization(options: [.alert, .sound]) { ok, _ in
+            guard ok else { return }
+            let c = UNMutableNotificationContent()
+            c.title = "🔥 Ton Mac chauffe : \(Int(temp.rounded())) °C"
+            if let p = culprit {
+                c.body = "Depuis plus d'une minute. Le plus gourmand : \(p.name) (\(Int(p.cpu.rounded())) % du processeur)."
+            } else {
+                c.body = "Depuis plus d'une minute."
+            }
+            c.sound = .default
+            center.add(UNNotificationRequest(identifier: "heat", content: c, trigger: nil))
+        }
+    }
+    func userNotificationCenter(_ c: UNUserNotificationCenter, willPresent n: UNNotification,
+                                withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
+        done([.banner, .sound])
     }
 }
 
@@ -865,6 +952,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ n: Notification) {
         bar.install()
         menu.bar = bar
+        menu.onTestHeat = { [weak self] in
+            guard let self else { return }
+            self.heat.notify(temp: self.monitor.stats.cpuTemp ?? 92, culprit: self.monitor.stats.procs.first)
+        }
         menu.install()
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.refresh() }
@@ -875,7 +966,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         monitor.sample()
         bar.update(monitor.stats)
         menu.update(monitor.stats)
+        heat.check(monitor.stats)
     }
+    let heat = HeatAlert()
 }
 
 // MARK: - Modes ligne de commande

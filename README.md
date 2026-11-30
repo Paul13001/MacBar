@@ -12,12 +12,13 @@ L'état de ton Mac en direct sur la **Touch Bar** des MacBook Pro : processeur, 
 - **Le plus gourmand** : l'app qui consomme le plus. Touche-la pour voir le top 8, puis touche deux fois une app pour la quitter.
 - **Réseau** : débit descendant ↓ et montant ↑.
 - **Batterie** : pourcentage, charge et temps restant.
+- **🔥 Alerte surchauffe** : une notification si le processeur reste au-dessus de 90 °C plus d'une minute, avec l'app responsable.
 
 Le bouton dans la bande de droite de la Touch Bar montre la température et le CPU (`46° · 30 %`) et devient rouge quand le Mac chauffe.
 
 Le **menu 🌡** dans la barre des menus donne le détail : GPU, chaque ventilateur, swap, disque libre, apps gourmandes avec « Quitter », Moniteur d'activité et lancement au démarrage.
 
-Si [ClaudeBar](https://github.com/Paul13001/ClaudeBar) tourne aussi : macOS n'accepte le bouton que d'une seule app dans la bande de droite, alors MacBar y affiche deux boutons côte à côte, ✳︎ (ouvre ClaudeBar) et la température (ouvre MacBar).
+Si [ClaudeBar](https://github.com/Paul13001/ClaudeBar) ou MusicBar tournent aussi : macOS n'accepte le bouton que d'une seule app dans la bande de droite, alors MacBar y affiche des boutons côte à côte : ✳︎ (ClaudeBar), ♫ (MusicBar) et la température (MacBar).
 
 ## Installation
 
